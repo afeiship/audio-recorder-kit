@@ -1,0 +1,64 @@
+import { LiveDemo } from './_demos/live-demo';
+
+# 状态机
+
+五个状态，六种合法转移。任何不满足前置状态的调用都会抛 `INVALID_STATE`，所以业务里不需要自己再维护一份 `isRecording`。
+
+| 状态 | 含义 | 能调 |
+| --- | --- | --- |
+| `idle` | 初始 / `destroy()` 之后 | `start` |
+| `recording` | 正在录 | `pause` / `stop` / `destroy` |
+| `paused` | 暂停，计时冻结 | `resume` / `stop` / `destroy` |
+| `stopped` | 已停止，产物已产出 | `start`（重新开一段）/ `destroy` |
+| `destroyed` | 已释放，实例作废 | 只能新建实例 |
+
+```
+idle ──start──▶ recording ──pause──▶ paused
+                   │  ▲                │
+                   │  └────resume──────┘
+                   ├──stop──▶ stopped ──start──▶ recording
+                   └──destroy──▶ destroyed ◀──destroy── paused
+```
+
+## 真麦克风 demo
+
+需要 secure context（`https` 或 `localhost`）并授权麦克风。录完按 stop 会直接出现播放器，可以立刻听回放。
+
+<LiveDemo />
+
+## 停止与产物
+
+`stop()` 返回 `StopResult`：
+
+```ts
+interface StopResult {
+  blob: Blob;      // audio/wav
+  file: File;      // 带 filename 的同一个 blob
+  url: string;     // URL.createObjectURL(blob)，记得 revoke
+  duration: number; // 毫秒（底层是秒，这里已经 ×1000）
+}
+```
+
+`duration` 是**累计录音时长**，不含暂停时间。拿到 `url` 之后建议在替换或卸载时 `URL.revokeObjectURL(url)`。
+
+## 自动停止：maxDuration
+
+配置了 `maxDuration`（毫秒）后，内部定时器每帧检查一次 `duration >= maxDuration`，到点就自动 `stop()`，然后同步触发 `onMaxReach()`。
+
+此刻 `state` 已经是 `stopped`，**再调 `stop()` 会抛 `INVALID_STATE`**，所以自动停止的产物只能从 `recorder.lastResult` 取：
+
+```ts
+const recorder = new AudioRecorder({
+  maxDuration: 60_000,
+  onMaxReach: () => {
+    const result = recorder.lastResult; // 刚自动停止的那段录音
+    if (result) upload(result.blob);
+  }
+});
+```
+
+`lastResult` 是「最近一次 stop 的产物」，手动 stop 也会写入，所以在统一的收尾逻辑里读它比到处接返回值更省事。
+
+## destroy 语义
+
+`destroy()` 在任何状态下都能调，执行顺序是：正在录就先停 → 停掉底层音轨与 AudioContext → 清掉定时器 → `state = 'destroyed'`。之后这个实例不可再用，需要录音请 `new AudioRecorder()`；React 侧 Provider 会在卸载时自动做这件事。

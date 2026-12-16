@@ -2,12 +2,14 @@
 
 > Browser audio recorder library with realtime waveform callbacks, permission checks, and React hooks bindings.
 
-`@jswork/audio-recorder-kit` is a UI-free, business-agnostic browser audio recording adapter built on Web Audio / MediaDevices. It handles environment and permission detection, a strict recording state machine (start / pause / resume / stop / destroy), WAV Blob + File output with ObjectURL, configurable sample rate / bit depth / channels, realtime waveform and volume payloads, max-duration auto-stop, and reliable resource cleanup. A `./react` subpath exposes `AudioRecorderProvider` plus `useRecorderState`, `useWaveform`, and `usePermission` hooks.
+`@jswork/audio-recorder-kit` is a UI-free, business-agnostic browser audio recording adapter built on Web Audio / MediaDevices. It handles environment and permission detection, a strict recording state machine (start / pause / resume / stop / destroy), WAV Blob + File output with ObjectURL, configurable sample rate / bit depth / channels, realtime waveform and volume payloads, max-duration auto-stop (result exposed via `recorder.lastResult`), and reliable resource cleanup. A `./react` subpath exposes `AudioRecorderProvider` plus `useRecorderState`, `useWaveform`, and `usePermission` hooks.
 
 ## Documentation
 
-- [README](README.md): Installation, basic usage, and license overview
+- [Online docs](https://afeiship.github.io/audio-recorder-kit/): Rspress site with interactive demos (fake recorder, real mic, waveform, permission, React)
+- [README](README.md): Installation, features, quick start, React hooks
 - [PRD / Technical Specification](docs/01-prd.md): Product requirements, responsibilities, state machine, and audio format constraints
+- [rslib + Rspress rearchitecture spec](docs/superpowers/specs/2026-12-16-rslib-rspress-rearchitecture.md): Build/test/docs pipeline redesign
 
 ## Specifications
 
@@ -32,6 +34,9 @@
 ## Configuration
 
 - [package.json](package.json): Package metadata, exports map (`.` and `./react`), peer dependencies
-- [tsup.config.ts](tsup.config.ts): Multi-entry build config (ESM / CJS / UMD, React external)
+- [rslib.config.ts](rslib.config.ts): Dual-entry build (`index` + `react`, ESM + CJS + bundled d.ts)
+- [rspress.config.ts](rspress.config.ts): Docs site config (`root: __site__`, base from `DOC_BASE`)
 - [tsconfig.json](tsconfig.json): TypeScript compiler options
-- [bunfig.toml](bunfig.toml): bun test preload (happy-dom environment)
+- [tsconfig.build.json](tsconfig.build.json): Build-only TS program (excludes tests)
+- [vitest.config.mts](vitest.config.mts) / [vitest.setup.ts](vitest.setup.ts): jsdom test environment
+- [.github/workflows/deploy-docs.yml](.github/workflows/deploy-docs.yml): Build docs and deploy to GitHub Pages

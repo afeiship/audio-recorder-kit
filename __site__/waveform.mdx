@@ -1,0 +1,54 @@
+import { WaveformDemo } from './_demos/waveform-demo';
+
+# 波形与音量
+
+每 100ms 一次 `onWaveDataUpdate(payload)`，`payload` 里有三个字段：
+
+```ts
+interface WavePayload {
+  vol: number;            // 0 ~ 100 的音量
+  waveData: Uint8Array;   // 1024 点时域数据，0 ~ 255，128 是中线
+  duration: number;       // 毫秒
+}
+```
+
+`waveData` 是底层 analyser 的时域快照（`fftSize / 2 = 1024` 点），值域 0~255，**128 表示静音的中线**。它不是频谱，是波形，所以直接连点就能画出你没见过的那个"心电图"。
+
+<WaveformDemo />
+
+## 画法
+
+一个 canvas 就够，宽度随便，高度 `h`，中线 `h / 2`：
+
+```ts
+const ctx = canvas.getContext('2d')!;
+const h = canvas.height;
+
+ctx.clearRect(0, 0, canvas.width, canvas.height);
+ctx.strokeStyle = 'rgba(128,128,128,.35)';
+ctx.beginPath();
+ctx.moveTo(0, h / 2);
+ctx.lineTo(canvas.width, h / 2);
+ctx.stroke();
+
+ctx.strokeStyle = '#22c55e';
+ctx.beginPath();
+for (let i = 0; i < waveData.length; i += 1) {
+  const x = (i / waveData.length) * canvas.width;
+  const y = (waveData[i] / 255) * h;
+  i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+}
+ctx.stroke();
+```
+
+`y` 直接用 `waveData[i] / 255 * h` 就行：128 恰好落在 `h / 2`，不需要再减偏移。1024 点画到 600px 宽上会略密，按 `canvas.width` 做步长采样（`i += 2`）视觉上更干净。
+
+## 别在渲染层做重活
+
+`onWaveDataUpdate` 每秒触发 10 次。在回调里 `setState` 会让整棵子树每 100ms 重渲染一次 —— 演示够用，业务里更常见的做法是把数据写进 `ref`（React 侧就是 `waveDataRef`），由 `requestAnimationFrame` 自己读 ref 去画 canvas，完全不进 React 的渲染流程。
+
+## 暂停时的行为
+
+`pause` 之后回调**立即停止推送**，所以你不需要自己判断"现在是不是暂停了"：波形自然冻结在最后一帧，`duration` 也停住。`resume` 后续推。
+
+如果长时间没人说话，`vol` 会贴着 0、`waveData` 几乎全 128 —— 这是正常的，不是采集失败。

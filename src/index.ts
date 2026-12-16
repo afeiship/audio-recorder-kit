@@ -53,6 +53,7 @@ class AudioRecorder {
 
   private _state: RecorderState = 'idle';
   private _duration: number = 0;
+  private _lastResult: StopResult | null = null;
   private _isAutoStopping = false;
   private _recorder: Recorder | null = null;
   private _options: AudioRecorderOptions;
@@ -82,6 +83,11 @@ class AudioRecorder {
 
   get duration(): number {
     return this._duration;
+  }
+
+  /** 最近一次 stop()（含 maxDuration 自动停止）的产物；没录过为 null。 */
+  get lastResult(): StopResult | null {
+    return this._lastResult;
   }
 
   async start(): Promise<void> {
@@ -165,7 +171,10 @@ class AudioRecorder {
         ? URL.createObjectURL(blob)
         : '';
 
-    return { blob, file, url, duration: this._duration };
+    const result = { blob, file, url, duration: this._duration };
+    // 记为最后一次产物：自动停止（maxDuration）时调用方只有从这里才能拿到音频
+    this._lastResult = result;
+    return result;
   }
 
   async destroy(): Promise<void> {
@@ -206,10 +215,12 @@ class AudioRecorder {
 
       if (this._options.maxDuration && this._duration >= this._options.maxDuration) {
         this._isAutoStopping = true;
-        this._options.onMaxReach?.();
+        // 先跑 stop（同步段会写好 lastResult），再同步通知 onMaxReach：
+        // 此时 state 已是 stopped，调用方只能通过 lastResult 拿这段录音。
         this.stop().catch((err) => {
           this._options.onError?.(err as AudioRecorderError);
         });
+        this._options.onMaxReach?.();
       }
     };
   }

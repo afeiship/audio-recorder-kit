@@ -1,0 +1,65 @@
+import { PermissionDemo } from './_demos/permission-demo';
+
+# 权限与错误
+
+录音失败的路径比成功路径多，所以错误一律抛成 `AudioRecorderError`，带一个稳定的 `code`：
+
+```ts
+class AudioRecorderError extends Error {
+  readonly code: ErrorCode;
+  readonly rawError?: unknown; // 原始 DOMException / 底层异常，排查用
+}
+```
+
+| code | 触发时机 | 通常怎么办 |
+| --- | --- | --- |
+| `NOT_SUPPORTED` | 非 secure context，或没有 `navigator.mediaDevices` | 引导改用 https / 换浏览器 |
+| `PERMISSION_DENIED` | `NotAllowedError`、`SecurityError` | 提示用户去地址栏改权限，别重试死循环 |
+| `NO_DEVICE` | `NotFoundError`、`OverconstrainedError` | 没麦克风，或者采样率/声道设备不支持 |
+| `INVALID_STATE` | 状态不符（如 `stopped` 后再 `stop()`） | 代码 bug，检查状态机的调用前置 |
+| `NOT_INITIALIZED` | 还没 `start()` 就操作 | 同上 |
+| `MAX_DURATION_INVALID` | `maxDuration` 传了非正数 | 配置错误 |
+| `UNKNOWN` | 其它 | 看 `rawError` |
+
+## 环境探测
+
+```ts
+AudioRecorder.isSupported();     // isSecureContext && !!navigator.mediaDevices
+await AudioRecorder.checkPermission(); // 'granted' | 'denied' | 'prompt'
+```
+
+下面这几颗按钮都是**真跑**的：点一下能看到当前页面（`localhost` 算 secure context）的实际返回值。
+
+<PermissionDemo />
+
+## 关于 checkPermission
+
+它走 `navigator.permissions.query({ name: 'microphone' })`，只读授权状态、**不会打开麦克风**。三个要注意的点：
+
+1. 用户从没被问过时返回 `prompt`，不是 `denied`；
+2. Firefox 不支持 query `microphone`，会直接落到 `unknown`；
+3. `granted` 也不代表现在能录 —— 设备可能被别的应用占着（此时 `start()` 会 `NO_DEVICE` 或 `UNKNOWN`）。
+
+所以"能不能录"最可靠的判断还是 try 一次 `start()`。
+
+## 错误怎么报出来
+
+两种通道，按使用方式挑一个：
+
+```ts
+// 命令式：start() 会 reject
+try {
+  await recorder.start();
+} catch (err) {
+  if ((err as AudioRecorderError).code === 'PERMISSION_DENIED') showPermissionTips();
+}
+
+// 回调式：生命周期中途的错误（设备被拔、音轨 ended）只能从 onError 出来
+new AudioRecorder({ onError: (err) => toast(`${err.code}: ${err.message}`) });
+```
+
+没传 `onError` 时内部会 `console.error`，不会把异常吞掉。
+
+## https 这件事
+
+`getUserMedia` 只在 secure context 可用：`https://` 或 `localhost` / `127.0.0.1`。用局域网 IP（`http://192.168.1.20:5173`）调试会得到 `isSupported() === false`，这是浏览器的硬规则，不是库的问题。

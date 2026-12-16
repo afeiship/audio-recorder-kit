@@ -1,0 +1,112 @@
+# API
+
+## 导出
+
+```ts
+import AudioRecorder, {
+  AudioRecorder as AudioRecorderNamed, // 同一个类
+  AudioRecorderError,
+  mapDOMExceptionToErrorCode
+} from '@jswork/audio-recorder-kit';
+
+import type {
+  AudioRecorderOptions,
+  RecorderState,
+  WavePayload,
+  StopOptions,
+  StopResult,
+  ErrorCode
+} from '@jswork/audio-recorder-kit';
+```
+
+`@jswork/audio-recorder-kit/react` 额外导出 `AudioRecorderProvider`、`useRecorderState`、`useWaveform`、`usePermission` 以及 `AudioRecorderProviderProps` / `UseWaveformOptions` / `PermissionStatus` / `RecorderContextValue`。
+
+## new AudioRecorder(options?)
+
+| 选项 | 类型 | 默认 | 说明 |
+| --- | --- | --- | --- |
+| `sampleRate` | `number` | `16000` | 采样率，DSR / 语音评测认 16k |
+| `sampleBits` | `8 \| 16` | `16` | 位深 |
+| `numChannels` | `1 \| 2` | `1` | 声道数 |
+| `maxDuration` | `number` | — | 毫秒上限，到点自动 stop；非正数报 `MAX_DURATION_INVALID` |
+| `onTimeUpdate` | `(ms) => void` | — | 每帧时长回调（毫秒，不含暂停） |
+| `onWaveDataUpdate` | `(payload: WavePayload) => void` | — | 每帧波形 / 音量 |
+| `onMaxReach` | `() => void` | — | 自动停止后同步触发，产物在 `lastResult` |
+| `onError` | `(err: AudioRecorderError) => void` | `console.error` | 生命周期中途错误 |
+
+## 实例成员
+
+| 成员 | 签名 | 说明 |
+| --- | --- | --- |
+| `state` | `RecorderState`（getter） | 当前状态 |
+| `duration` | `number`（getter） | 累计录音时长，毫秒 |
+| `lastResult` | `StopResult \| null`（getter） | 最近一次 stop 的产物 |
+| `start()` | `Promise<void>` | 开录；重复调用、设备失败都会 reject |
+| `pause()` | `void` | 仅 `recording` 可调 |
+| `resume()` | `void` | 仅 `paused` 可调 |
+| `stop(options?)` | `Promise<StopResult>` | 仅 `recording` / `paused` 可调，`options.filename` 默认 `record.wav` |
+| `destroy()` | `Promise<void>` | 任何状态可调，释放音轨与 AudioContext |
+
+## 静态成员
+
+| 成员 | 签名 | 说明 |
+| --- | --- | --- |
+| `AudioRecorder.isSupported()` | `() => boolean` | `isSecureContext && !!navigator.mediaDevices` |
+| `AudioRecorder.checkPermission()` | `() => Promise<'granted' \| 'denied' \| 'prompt' \| 'unknown'>` | 只查状态，不弹窗 |
+
+## 类型
+
+```ts
+type RecorderState = 'idle' | 'recording' | 'paused' | 'stopped' | 'destroyed';
+
+type ErrorCode =
+  | 'NOT_SUPPORTED'
+  | 'NO_DEVICE'
+  | 'PERMISSION_DENIED'
+  | 'INVALID_STATE'
+  | 'NOT_INITIALIZED'
+  | 'MAX_DURATION_INVALID'
+  | 'UNKNOWN';
+
+interface WavePayload {
+  vol: number;
+  waveData: Uint8Array; // 1024 点，0~255，128 为中线
+  duration: number;
+}
+
+interface StopOptions {
+  filename?: string;
+}
+
+interface StopResult {
+  blob: Blob;
+  file: File;
+  url: string;
+  duration: number; // 毫秒
+}
+```
+
+## 内部注入开关
+
+只在测试 / 文档 demo 里用，从公开 `options` 里会被剔掉：
+
+| 开关 | 说明 |
+| --- | --- |
+| `_createRecorder(config)` | 自定义底层录音器工厂（默认 `new Recorder(config)`），返回形状需与 `Recorder` 一致 |
+| `_supportsMediaDevices()` | 覆盖环境探测，返回 `true` 就能在无麦克风环境里跑状态机 |
+
+```ts
+new AudioRecorder({
+  _supportsMediaDevices: () => true,
+  _createRecorder: (config) => new FakeRecorder(config)
+});
+```
+
+## 工具函数
+
+```ts
+mapDOMExceptionToErrorCode(err: unknown): ErrorCode;
+// NotAllowedError | SecurityError        → 'PERMISSION_DENIED'
+// NotFoundError | OverconstrainedError   → 'NO_DEVICE'
+// 其它                                    → 'UNKNOWN'
+```

@@ -1,0 +1,68 @@
+import { ReactDemo } from './_demos/react-demo';
+
+# React
+
+`@jswork/audio-recorder-kit/react` 是独立入口，不引它就不会把 React 带进依赖图。
+
+```tsx
+import {
+  AudioRecorderProvider,
+  useRecorderState,
+  useWaveform,
+  usePermission
+} from '@jswork/audio-recorder-kit/react';
+```
+
+<ReactDemo />
+
+## Provider
+
+```tsx
+<AudioRecorderProvider sampleRate={16000} sampleBits={16} numChannels={1} maxDuration={60_000}>
+  <Page />
+</AudioRecorderProvider>
+```
+
+props 就是 `AudioRecorderOptions`，加上内部用的注入开关。Provider 负责三件事：
+
+1. 创建并持有唯一的 `AudioRecorder` 实例（`useRef`，重渲染不会换实例）；
+2. 把 `onError` 收到的错误镜像进 context state（用 `flushSync`，错误不会晚一帧才出现）；
+3. 卸载时销毁音轨 —— 但要绕过 StrictMode 的"挂载两次"：先 `setTimeout(0)` 挂一个销毁，若紧接着又挂载就取消它。
+
+## useRecorderState()
+
+```ts
+const { state, duration, error, start, pause, resume, stop, destroy, instance } = useRecorderState();
+```
+
+| 字段 | 说明 |
+| --- | --- |
+| `state` | `idle / recording / paused / stopped / destroyed` |
+| `duration` | 毫秒，随录音推进更新 |
+| `error` | 最近一次 `AudioRecorderError`，成功调用后不清空，自己按需处理 |
+| `start` | `() => Promise<void>` |
+| `pause` / `resume` | 同步方法，状态不符会抛 `INVALID_STATE` |
+| `stop` | `(options?) => Promise<StopResult>` |
+| `destroy` | `() => Promise<void>` |
+| `instance` | 原始实例，需要 `lastResult` 之类时用 |
+
+必须在 Provider 内部调用，否则直接抛错。
+
+## useWaveform()
+
+```ts
+const { waveDataRef, vol, waveData } = useWaveform();            // 默认只给 ref
+const { waveData, vol } = useWaveform({ state: true });          // 波形也变成 state
+```
+
+默认模式下 `waveDataRef.current` 每 100ms 被就地替换，**不触发重渲染**，适合配合 `requestAnimationFrame` 自绘 canvas；传 `{ state: true }` 才把 `waveData` 提成 React state —— 每秒 10 次 setState，只建议在演示或低频 UI 里用。
+
+`vol` 永远走 state（它是标量，重渲染代价可忽略）。
+
+## usePermission()
+
+```ts
+const { status, refresh } = usePermission(); // status: 'granted' | 'denied' | 'prompt' | 'unknown'
+```
+
+首次渲染先给 `unknown`（SSR / 无 `navigator.permissions` 环境不会崩），`refresh()` 主动查一次。它不会请求权限，只是想展示个"已授权"徽标时用。

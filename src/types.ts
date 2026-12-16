@@ -35,6 +35,7 @@ export interface AudioRecorderOptions {
   maxDuration?: number;
   onTimeUpdate?: (duration: number) => void;
   onWaveDataUpdate?: (payload: WavePayload) => void;
+  /** 达到 maxDuration 时触发（同步）；此时自动停止已把产物写进 recorder.lastResult。 */
   onMaxReach?: () => void;
   onError?: (error: AudioRecorderError) => void;
 }

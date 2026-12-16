@@ -1,0 +1,59 @@
+import { FakeDemo } from './_demos/fake-demo';
+
+# audio-recorder-kit
+
+> 浏览器录音的状态机封装：`start / pause / resume / stop / destroy` 一套生命周期，产出 `{ blob, file, url, duration }`，附带实时波形、音量与时长回调，React 侧提供 Provider + hooks。
+
+底层是 `js-audio-recorder` + `media-devices`，本包负责的是**你真正要写的那层**：状态合法性、定时器与分析器的生命周期、暂停时长怎么做减法、组件卸载时怎么不泄漏音轨。
+
+## 安装
+
+```shell
+pnpm add @jswork/audio-recorder-kit
+```
+
+`js-audio-recorder` / `media-devices` 作为普通依赖自动装上；`react` / `react-dom` 是**可选** peer，不用 `@jswork/audio-recorder-kit/react` 就不会被引入。
+
+## 30 秒接入
+
+```ts
+import AudioRecorder from '@jswork/audio-recorder-kit';
+
+const recorder = new AudioRecorder({
+  sampleRate: 16000,
+  sampleBits: 16,
+  numChannels: 1,
+  maxDuration: 60_000,
+  onTimeUpdate: (ms) => console.log(ms),
+  onWaveDataUpdate: ({ vol, waveData }) => draw(vol, waveData),
+  onMaxReach: () => console.log('自动停止，产物在 recorder.lastResult')
+});
+
+document.querySelector('#start').onclick = () => recorder.start();
+document.querySelector('#stop').onclick = async () => {
+  const { blob, file, url, duration } = await recorder.stop({ filename: 'answer.wav' });
+  audio.src = url;
+};
+```
+
+## 试试看
+
+下面这块用的是注入的假录音器（`_createRecorder`），**不需要麦克风、不会弹权限框**，但跑的是库真实的状态机、真实的毫秒换算和真实的 `maxDuration` 自动停止 —— 声音是合成的正弦波，所以按完 stop 真的能播。
+
+<FakeDemo />
+
+## 它替你处理了什么
+
+- **状态机**：`idle → recording ⇄ paused → stopped → destroyed`，非法转移直接抛 `AudioRecorderError('INVALID_STATE')`，而不是静默失败
+- **暂停计时**：`duration` 是「累计录音时长」，暂停期间不增长，恢复后接着算
+- **自动停止**：`maxDuration` 到点自动 `stop()`，产物可从 `recorder.lastResult` 取回
+- **分析器清理**：波形只跑一个 `setInterval`，`pause` / `stop` / `destroy` 都会立刻停，不留下空转的定时器
+- **StrictMode 安全**：React Provider 内对双挂载做了延迟销毁，dev 环境不会把音轨关掉
+
+## 文档
+
+- [状态机](/state-machine) —— 五种状态、合法转移、自动停止
+- [波形与音量](/waveform) —— `waveData` 1024 点怎么画
+- [权限与错误](/permission) —— 错误码、`checkPermission`、secure context
+- [React](/react) —— Provider、三个 hooks
+- [API](/api) —— 完整签名

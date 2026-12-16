@@ -1,6 +1,7 @@
-import { describe, expect, it } from 'bun:test';
+import { describe, expect, it } from 'vitest';
 import AudioRecorder from '../src/index';
 import { AudioRecorderError } from '../src/errors';
+import type { WavePayload } from '../src/types';
 import { FakeRecorder } from './mock';
 
 describe('AudioRecorder - Lifecycle & State Guards', () => {
@@ -93,8 +94,8 @@ describe('AudioRecorder - Recording & callbacks', () => {
     let timeVal = -1;
     let wave: any = null;
     const { recorder, getFake } = createRecorder({
-      onTimeUpdate: (d) => { timeVal = d; },
-      onWaveDataUpdate: (p) => { wave = p; },
+      onTimeUpdate: (d: number) => { timeVal = d; },
+      onWaveDataUpdate: (p: WavePayload) => { wave = p; },
     });
 
     await recorder.start();
@@ -149,6 +150,9 @@ describe('AudioRecorder - Recording & callbacks', () => {
     expect(events).toContain('max');
     expect(recorder.state).toBe('stopped');
     expect(getFake().stopCalled).toBe(1);
+    // 自动停止的产物必须能拿到（state 已是 stopped，只能从 lastResult 取）
+    expect(recorder.lastResult).not.toBeNull();
+    expect(recorder.lastResult!.blob.size).toBeGreaterThan(0);
   });
 
   it('should return blob, file, url, duration from stop() with custom filename', async () => {
