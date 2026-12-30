@@ -1,6 +1,6 @@
 {
   "name": "@jswork/audio-recorder-kit",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "description": "Browser audio recorder with realtime waveform callback.",
   "type": "module",
   "npmClient": "pnpm",
