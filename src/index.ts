@@ -1,5 +1,6 @@
 import Recorder from 'js-audio-recorder';
 import { supportsMediaDevices } from 'media-devices';
+import { beginAudioCapture } from './audio-session';
 import { AudioRecorderError, mapDOMExceptionToErrorCode } from './errors';
 import type {
   AudioRecorderOptions,
@@ -8,6 +9,7 @@ import type {
   StopResult,
 } from './types';
 
+export * from './audio-session';
 export * from './types';
 export * from './errors';
 
@@ -36,6 +38,8 @@ async function checkRecordingPermission(): Promise<'granted' | 'denied' | 'promp
     }
   }
 
+  // 探测本身也是一次采集：宿主可能已把会话钉在 playback，先切到采集类别再问权限
+  const release = beginAudioCapture();
   try {
     const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
     stream.getTracks().forEach((track) => track.stop());
@@ -44,6 +48,8 @@ async function checkRecordingPermission(): Promise<'granted' | 'denied' | 'promp
     const code = mapDOMExceptionToErrorCode(err);
     if (code === 'PERMISSION_DENIED') return 'denied';
     throw new AudioRecorderError(code, 'Permission check failed', err);
+  } finally {
+    release();
   }
 }
 
@@ -56,6 +62,8 @@ class AudioRecorder {
   private _lastResult: StopResult | null = null;
   private _isAutoStopping = false;
   private _recorder: Recorder | null = null;
+  /** 采集期间持有：把会话类别恢复成开始录音前的值 */
+  private _releaseCapture: (() => void) | null = null;
   private _options: AudioRecorderOptions;
   private _createRecorder: (config: any) => Recorder;
   private _supportsMediaDevices: () => boolean;
@@ -111,16 +119,21 @@ class AudioRecorder {
       this._recorder = null;
     }
 
-    this._recorder = this._createRecorder({
-      sampleRate: this._options.sampleRate ?? 16000,
-      sampleBits: this._options.sampleBits ?? 16,
-      numChannels: this._options.numChannels ?? 1,
-    });
-    this._attachRecorderHooks(this._recorder);
+    // 采集类别必须在创建 AudioContext / getUserMedia 之前落定：
+    // iOS 只按调用当时的 audioSession 类别判断能否采集。
+    const release = beginAudioCapture();
 
     try {
+      this._recorder = this._createRecorder({
+        sampleRate: this._options.sampleRate ?? 16000,
+        sampleBits: this._options.sampleBits ?? 16,
+        numChannels: this._options.numChannels ?? 1,
+      });
+      this._attachRecorderHooks(this._recorder);
+
       await this._recorder.start();
       this._state = 'recording';
+      this._releaseCapture = release;
     } catch (err) {
       // Upstream may have created an AudioContext before failing; release it
       try {
@@ -129,11 +142,18 @@ class AudioRecorder {
         // ignore cleanup errors on the failed instance
       }
       this._recorder = null;
+      release();
       const code = mapDOMExceptionToErrorCode(err);
       const wrapped = new AudioRecorderError(code, `Failed to start recording: ${code}`, err);
       this._options.onError?.(wrapped);
       throw wrapped;
     }
+  }
+
+  /** 释放会话类别（幂等）：调麦克风一释放就恢复宿主原来的类别 */
+  private _endCapture(): void {
+    this._releaseCapture?.();
+    this._releaseCapture = null;
   }
 
   pause(): void {
@@ -162,6 +182,8 @@ class AudioRecorder {
 
     this._recorder.stop();
     this._state = 'stopped';
+    // 流已经停了：这时才把宿主原来的会话类别还回去
+    this._endCapture();
 
     const blob = this._recorder.getWAVBlob();
     const filename = options?.filename || `record_${Date.now()}.wav`;
@@ -194,6 +216,7 @@ class AudioRecorder {
       }
       this._recorder = null;
     }
+    this._endCapture();
     this._options = {};
     this._state = 'destroyed';
   }

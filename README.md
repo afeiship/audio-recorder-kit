@@ -120,6 +120,7 @@ export default function App() {
 
 - `getUserMedia` requires a secure context: `https://` or `localhost` / `127.0.0.1`. `isSupported()` returns `false` on `http://192.168.x.x`.
 - `checkPermission()` only reads `navigator.permissions.query` and never opens the mic; first-time users always report `prompt`.
+- iOS 17+ only judges capture by the page audio session type at the moment `getUserMedia` runs. If the host pinned `navigator.audioSession.type` to `playback` (e.g. to keep Web Audio audible with the Ring/Silent switch on), capture would be rejected with `InvalidStateError` and no permission prompt. This library switches to `play-and-record` before creating the recorder and restores the host's previous type on `stop()` / `destroy()` / failed `start()`, so hosts do not need to coordinate.
 - The core entry has no React dependency; the `/react` entry needs `react >= 16.14`.
 
 ## License
